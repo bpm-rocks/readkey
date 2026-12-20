@@ -7,7 +7,9 @@
 #   ./read-loop    # Shows simple tokens
 #   ./read-loop x  # Shows the complex tokens
 
-cd "${0%/*}"
+if [[ "$0" == */* ]]; then
+    cd "${0%/*}" || exit 1
+fi
 
 keepReading() {
     # Infinite loop - keep reading characters
@@ -19,7 +21,7 @@ keepReading() {
         x="not set"
 
         # Read a single code
-        readkey::code x "$1" || return $?
+        readkey::code x "${1-}" || return $?
 
         # Write the output as hex
         echo -n "$x" | od -A x -t x1z -v
@@ -37,11 +39,14 @@ echo ""
 
 # Hide keyboard output. readkey::char does this automatically, but it doesn't
 # work real well when you rapidly smash the keyboard.
-sttyRestore=$(stty -g)
+sttyRestore=$(stty -g) || exit 1
+
+# Restore the echo of the characters to the console, even when the script
+# is stopped with ^C.
+trap 'stty "$sttyRestore"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 stty -echo
 
 # Read characters
 keepReading ${@+"$@"} || :
-
-# Restore the echo of the characters to the console.
-stty "$sttyRestore"

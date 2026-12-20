@@ -3,29 +3,69 @@
 # http://www.cs.columbia.edu/~ricardo/misc/Eterm_reference.html
 # http://www.cs.ucsb.edu/~mikec/cs32/misc/demos/libs/rogue5.4.4/mdport.c
 
-if [[ ${BASH_VERSINFO[0]} == 3 ]]; then
+# Bash 3 and Bash 4.0 do not have "read -N", so they use "read -n", which
+# returns an empty string for a newline. In Bash 3, "read -n" reads bytes
+# instead of characters and decimal timeouts are not supported.
+if [[ "${BASH_VERSINFO[0]}" -lt 4 ]] || [[ "${BASH_VERSINFO[0]}" == 4 && "${BASH_VERSINFO[1]}" == 0 ]]; then
     # Reads a single character into the variable specified as $1
     readkey::char() {
         local __readkey__char__char
+
+        # Only allow plain variable names. An array subscript would be
+        # evaluated when the value is assigned.
+        if [[ "${1-}" != [a-zA-Z_]* || "$1" == *[!a-zA-Z0-9_]* ]]; then
+            return 1
+        fi
+
         IFS='' read -s -r -n 1 __readkey__char__char || return $?
         __readkey__char__char=${__readkey__char__char:=$'\n'}
         printf -v "$1" %s "$__readkey__char__char"
     }
 
-    # Reads a single character into the variable specified as $1
-    # This should exit quickly. It's to detect if there's another
-    # key in the buffer.
-    # Decimal timeouts are not supported
-    readkey::fast() {
-        local __readkey__fast__char
-        IFS='' read -s -r -n 1 -t 1 __readkey__fast__char || return $?
-        __readkey__fast__char=${__readkey__fast__char:=$'\n'}
-        printf -v "$1" %s "$__readkey__fast__char"
-    }
+    if [[ "${BASH_VERSINFO[0]}" -lt 4 ]]; then
+        # Reads a single character into the variable specified as $1
+        # This should exit quickly. It's to detect if there's another
+        # key in the buffer.
+        # Decimal timeouts are not supported
+        readkey::fast() {
+            local __readkey__fast__char
+
+            if [[ "${1-}" != [a-zA-Z_]* || "$1" == *[!a-zA-Z0-9_]* ]]; then
+                return 1
+            fi
+
+            IFS='' read -s -r -n 1 -t 1 __readkey__fast__char || return $?
+            __readkey__fast__char=${__readkey__fast__char:=$'\n'}
+            printf -v "$1" %s "$__readkey__fast__char"
+        }
+    else
+        # Reads a single character into the variable specified as $1
+        # This should exit quickly. It's to detect if there's another
+        # key in the buffer.
+        # 0.01 seconds works down to 1200 cps
+        readkey::fast() {
+            local __readkey__fast__char
+
+            if [[ "${1-}" != [a-zA-Z_]* || "$1" == *[!a-zA-Z0-9_]* ]]; then
+                return 1
+            fi
+
+            IFS='' read -s -r -n 1 -t 0.01 __readkey__fast__char || return $?
+            __readkey__fast__char=${__readkey__fast__char:=$'\n'}
+            printf -v "$1" %s "$__readkey__fast__char"
+        }
+    fi
 else
     # Reads a single character into the variable specified as $1
     readkey::char() {
-        read -s -r -N 1 "$1"
+        # Only allow plain variable names. An array subscript would be
+        # evaluated when the value is assigned.
+        if [[ "${1-}" != [a-zA-Z_]* || "$1" == *[!a-zA-Z0-9_]* ]]; then
+            return 1
+        fi
+
+        # Bash 4.1 through 4.3 strip IFS whitespace even with -N.
+        IFS='' read -s -r -N 1 "$1"
     }
 
     # Reads a single character into the variable specified as $1
@@ -33,21 +73,45 @@ else
     # key in the buffer.
     # 0.01 seconds works down to 1200 cps
     readkey::fast() {
-        read -s -r -N 1 -t 0.01 "$1"
+        if [[ "${1-}" != [a-zA-Z_]* || "$1" == *[!a-zA-Z0-9_]* ]]; then
+            return 1
+        fi
+
+        IFS='' read -s -r -N 1 -t 0.01 "$1"
     }
 fi
 
+# Reads a single character into the variable specified as $1. When it
+# is an escape, the rest of the escape sequence is read as well.
+#
+# Exits successfully when one or more characters were read.
 readkey::sequence() {
-    local __readkey__sequence__keepGoing __readkey__sequence__more __readkey__sequence__result
+    local __readkey__sequence__keepGoing __readkey__sequence__more __readkey__sequence__result __readkey__sequence__status
 
-    readkey::char __readkey__sequence__result
+    if [[ "${1-}" != [a-zA-Z_]* || "$1" == *[!a-zA-Z0-9_]* ]]; then
+        return 1
+    fi
+
+    __readkey__sequence__result=
+
+    # Nothing is read at the end of the input.
+    readkey::char __readkey__sequence__result || {
+        __readkey__sequence__status=$?
+        printf -v "$1" %s ""
+
+        return "$__readkey__sequence__status"
+    }
 
     if [[ "$__readkey__sequence__result" == $'\x1b' ]]; then
         if readkey::fast __readkey__sequence__more; then
             if [[ "$__readkey__sequence__more" == $'\x1b' ]]; then
                 # Capture double-escape sequences
                 __readkey__sequence__result+=$__readkey__sequence__more
-                readkey::fast __readkey__sequence__more
+
+                # The second escape could be the last character.
+                if ! readkey::fast __readkey__sequence__more; then
+                    __readkey__sequence__more=
+                fi
             fi
 
             __readkey__sequence__result+=$__readkey__sequence__more
@@ -107,9 +171,19 @@ readkey::sequence() {
 #
 # Exits successfully when one or more characters were read.
 readkey::code() {
-    local __readkey__code__result
+    local __readkey__code__result __readkey__code__status
 
-    readkey::sequence __readkey__code__result
+    if [[ "${1-}" != [a-zA-Z_]* || "$1" == *[!a-zA-Z0-9_]* ]]; then
+        return 1
+    fi
+
+    # Nothing is read at the end of the input.
+    readkey::sequence __readkey__code__result || {
+        __readkey__code__status=$?
+        printf -v "$1" %s ""
+
+        return "$__readkey__code__status"
+    }
 
     case $__readkey__code__result in
         # Cursor keys
@@ -346,7 +420,7 @@ readkey::code() {
         $'\x09') __readkey__code__result=TAB ;; # Or TAB+CONTROL, I+CONTROL
         $'\x0a') __readkey__code__result=ENTER ;; # Or J+CONTROL
         $'\x0d') __readkey__code__result=ENTER ;; # Or M+CONTROL
-        $'\x7f') __readkey__code__result=BACKSPACE${2:++SHIFT} ;; # Or BACKSPACE+CONT}}ROL
+        $'\x7f') __readkey__code__result=BACKSPACE${2:++SHIFT} ;; # Or BACKSPACE+CONTROL
     esac
 
     printf -v "$1" %s "$__readkey__code__result"
