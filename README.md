@@ -30,6 +30,12 @@ Notes About The Library
 
 This library does not use the [`assign`] library. Because of this design choice, do not mix this code and variables that start with `__readkey__*`. This choice was made specifically to boost the speed. It is beneficial to have really fast response times when reading characters from the terminal. This is not a preferred practice; using [`assign`] is far safer.
 
+The destination for every function must be a plain variable name, such as `key`. Array elements like `keys[0]` are refused (the function returns failure without reading anything) because the subscript would be evaluated when the value is assigned.
+
+Input is read from stdin, so you can also pipe or redirect data into these functions. The library does not change terminal settings; `read -s` hides each character while it is read. If your script changes settings with `stty`, restore them in a trap, as [`example/read-loop`](example/read-loop) does.
+
+Bash 3 has no decimal timeouts, so `readkey::fast()` waits up to one second there. Pressing Escape by itself is reported about a second later. Bash 3 also reads bytes instead of characters, so a multibyte character, such as `é` in UTF-8, is returned one byte per call. Bash 4 and newer read whole characters according to the current locale.
+
 
 API
 ===
@@ -62,6 +68,8 @@ Reads a single character sequence from the keyboard. When an escape sequence is 
 
 * $1 - Variable name that will be assigned the sequence.
 
+Returns success if a character was read. At the end of the input, the variable is set to an empty string and failure is returned.
+
 
 `readkey::code()`
 -----------------
@@ -70,6 +78,8 @@ Reads a single character sequence from the keyboard. When a known sequence is en
 
 * $1 - Variable name that will be assigned a single character or a token.
 * $2 - If set to a non-empty value, the complex codes will be returned. Otherwise, the codes are simplified.
+
+Returns success if a character was read. At the end of the input, the variable is set to an empty string and failure is returned.
 
 A simpler version will remove the modifier keys from the right, any `KEYPAD_` notation from the left and even map some codes to typical characters.
 
