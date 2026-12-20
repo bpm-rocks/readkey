@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+
+# shellcheck disable=SC1091
+. bpm
+bpm::include unittest
+unittest::run
+
+unittest::setup() {
+    . ../libreadkey
+}
+
+unittest::case::reads-one-letter() {
+    local first second
+
+    {
+        readkey::fast first
+        readkey::fast second
+    } < <(printf 'ab')
+    [[ "$first" == a ]] && [[ "$second" == b ]]
+}
+
+unittest::case::reads-space() {
+    local result
+
+    readkey::fast result < <(printf ' x')
+    [[ "$result" == " " ]]
+}
+
+unittest::case::reads-tab() {
+    local result
+
+    readkey::fast result < <(printf '\tx')
+    [[ "$result" == $'\t' ]]
+}
+
+unittest::case::reads-newline() {
+    local result
+
+    readkey::fast result < <(printf '\nx')
+    [[ "$result" == $'\n' ]]
+}
+
+unittest::case::reads-backslash() {
+    local result
+
+    readkey::fast result < <(printf '\\n')
+    [[ "$result" == "\\" ]]
+}
+
+unittest::case::reads-escape() {
+    local result
+
+    readkey::fast result < <(printf '\033[A')
+    [[ "$result" == $'\x1b' ]]
+}
+
+unittest::case::reads-multibyte-character() {
+    local LC_ALL first rest
+
+    LC_ALL=C.UTF-8
+    first=
+    rest=
+
+    {
+        readkey::fast first
+        readkey::fast rest
+    } < <(printf '\303\251z')
+
+    if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then
+        # Bash 4 reads characters.
+        [[ "$first" == $'\303\251' ]] && [[ "$rest" == z ]]
+    else
+        # Bash 3 reads bytes.
+        [[ "$first" == $'\303' ]] && [[ "$rest" == $'\251' ]]
+    fi
+}
+
+unittest::case::fails-at-end-of-input() {
+    local result
+
+    if readkey::fast result < /dev/null; then
+        return 1
+    fi
+}
+
+unittest::case::rejects-empty-name() {
+    if readkey::fast "" < <(printf 'a'); then
+        return 1
+    fi
+}
+
+unittest::case::rejects-array-subscript() {
+    local a injected
+
+    # shellcheck disable=SC2034 # Assigned through the name given to readkey.
+    a=()
+    injected=
+
+    if readkey::fast 'a[injected=1]' < <(printf 'a'); then
+        return 1
+    fi
+
+    [[ -z "$injected" ]]
+}
+
+unittest::case::times-out() {
+    local result
+
+    # The function must give up well before the second character arrives.
+    if readkey::fast result < <(sleep 3; printf 'x'); then
+        return 1
+    fi
+}

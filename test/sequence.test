@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+
+# shellcheck disable=SC1091
+. bpm
+bpm::include unittest
+unittest::run
+
+unittest::setup() {
+    . ../libreadkey
+}
+
+unittest::case::reads-one-letter() {
+    local first second
+
+    {
+        readkey::sequence first
+        readkey::sequence second
+    } < <(printf 'ab')
+    [[ "$first" == a ]] && [[ "$second" == b ]]
+}
+
+unittest::case::reads-newline() {
+    local result
+
+    readkey::sequence result < <(printf '\nx')
+    [[ "$result" == $'\n' ]]
+}
+
+unittest::case::reads-arrow-key() {
+    local first second
+
+    {
+        readkey::sequence first
+        readkey::sequence second
+    } < <(printf '\033[Ab')
+    [[ "$first" == $'\x1b[A' ]] && [[ "$second" == b ]]
+}
+
+unittest::case::reads-modifiers() {
+    local result
+
+    readkey::sequence result < <(printf '\033[1;5Ax')
+    [[ "$result" == $'\x1b[1;5A' ]]
+}
+
+unittest::case::reads-tilde-sequence() {
+    local result
+
+    readkey::sequence result < <(printf '\033[11;2~x')
+    [[ "$result" == $'\x1b[11;2~' ]]
+}
+
+unittest::case::reads-application-sequence() {
+    local result
+
+    readkey::sequence result < <(printf '\033OPx')
+    [[ "$result" == $'\x1bOP' ]]
+}
+
+unittest::case::reads-alt-letter() {
+    local first second
+
+    {
+        readkey::sequence first
+        readkey::sequence second
+    } < <(printf '\033xy')
+    [[ "$first" == $'\x1bx' ]] && [[ "$second" == y ]]
+}
+
+unittest::case::reads-alt-arrow-key() {
+    local result
+
+    readkey::sequence result < <(printf '\033\033[Ax')
+    [[ "$result" == $'\x1b\x1b[A' ]]
+}
+
+unittest::case::escape-alone-times-out() {
+    local result
+
+    readkey::sequence result < <(printf '\033'; sleep 3; printf 'x')
+    [[ "$result" == $'\x1b' ]]
+}
+
+unittest::case::double-escape-alone() {
+    local result
+
+    readkey::sequence result < <(printf '\033\033')
+    [[ "$result" == $'\x1b\x1b' ]]
+}
+
+unittest::case::double-escape-then-delay() {
+    local result
+
+    readkey::sequence result < <(printf '\033\033'; sleep 3; printf 'x')
+    [[ "$result" == $'\x1b\x1b' ]]
+}
+
+unittest::case::fails-at-end-of-input() {
+    local result
+
+    result=old
+
+    if readkey::sequence result < /dev/null; then
+        return 1
+    fi
+
+    [[ -z "$result" ]]
+}
+
+unittest::case::rejects-array-subscript() {
+    local a injected
+
+    # shellcheck disable=SC2034 # Assigned through the name given to readkey.
+    a=()
+    injected=
+
+    if readkey::sequence 'a[injected=1]' < <(printf 'a'); then
+        return 1
+    fi
+
+    [[ -z "$injected" ]]
+}

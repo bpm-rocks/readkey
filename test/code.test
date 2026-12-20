@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+
+# shellcheck disable=SC1091
+. bpm
+bpm::include unittest
+unittest::run
+
+unittest::setup() {
+    . ../libreadkey
+}
+
+# Reads one code from the input and compares it against the expected
+# simple and complex tokens.
+#
+# $1 - Input to send.
+# $2 - Expected simple code.
+# $3 - Expected complex code.
+checkCode() {
+    local result
+
+    result=
+    readkey::code result < <(printf '%s' "$1")
+
+    if [[ "$result" != "$2" ]]; then
+        echo "Simple code for $(printf %q "$1"): expected $2, got $result" >&2
+        return 1
+    fi
+
+    result=
+    readkey::code result x < <(printf '%s' "$1")
+
+    if [[ "$result" != "$3" ]]; then
+        echo "Complex code for $(printf %q "$1"): expected $3, got $result" >&2
+        return 1
+    fi
+}
+
+unittest::case::letters() {
+    checkCode a a a
+    checkCode " " " " " "
+    checkCode "~" "~" "~"
+}
+
+unittest::case::control-characters() {
+    checkCode $'\n' ENTER ENTER
+    checkCode $'\r' ENTER ENTER
+    checkCode $'\t' TAB TAB
+    checkCode $'\x08' BACKSPACE BACKSPACE
+    checkCode $'\x7f' BACKSPACE BACKSPACE+SHIFT
+}
+
+unittest::case::escape() {
+    local result
+
+    readkey::code result < <(printf '\033'; sleep 3; printf 'x')
+    [[ "$result" == ESCAPE ]]
+}
+
+unittest::case::arrow-keys() {
+    checkCode $'\x1b[A' ARROW_UP ARROW_UP
+    checkCode $'\x1b[B' ARROW_DOWN ARROW_DOWN
+    checkCode $'\x1b[C' ARROW_RIGHT ARROW_RIGHT
+    checkCode $'\x1b[D' ARROW_LEFT ARROW_LEFT
+    checkCode $'\x1b[1;2A' ARROW_UP ARROW_UP+SHIFT
+    checkCode $'\x1b[b' ARROW_DOWN ARROW_DOWN+SHIFT
+    checkCode $'\x1bOc' ARROW_RIGHT ARROW_RIGHT+CONTROL
+    checkCode $'\x1b[1;5D' ARROW_LEFT ARROW_LEFT+CONTROL
+    checkCode $'\x1b[1;6A' ARROW_UP ARROW_UP+CONTROL+SHIFT
+    checkCode $'\x1bOB' ARROW_DOWN ARROW_DOWN+APPLICATION
+    checkCode $'\x1b\x1b[C' ARROW_RIGHT ARROW_RIGHT+ALT
+}
+
+unittest::case::special-keys() {
+    checkCode $'\x1b[Z' TAB TAB+SHIFT
+    checkCode $'\x1b[1~' HOME HOME
+    checkCode $'\x1b[H' HOME HOME
+    checkCode $'\x1b[1;9H' HOME HOME+ALT
+    checkCode $'\x1b[2~' INSERT INSERT
+    checkCode $'\x1b[2^' INSERT INSERT+CONTROL
+    checkCode $'\x1b[3~' DELETE DELETE
+    checkCode $'\x1b\x1b[3~' DELETE DELETE+ALT
+    checkCode $'\x1b[4~' END END
+    checkCode $'\x1b[1;6F' END END+CONTROL+SHIFT
+    checkCode $'\x1b[5~' PAGE_UP PAGE_UP
+    checkCode $'\x1b[5$' PAGE_UP PAGE_UP+SHIFT
+    checkCode $'\x1b[6~' PAGE_DOWN PAGE_DOWN
+    checkCode $'\x1b[6@' PAGE_DOWN PAGE_DOWN+CONTROL+SHIFT
+}
+
+unittest::case::function-keys() {
+    checkCode $'\x1b[11~' F1 F1
+    checkCode $'\x1b[11^' F1 F1+CONTROL
+    checkCode $'\x1b[15;2~' F5 F5+SHIFT
+    checkCode $'\x1b[21~' F10 F10
+    checkCode $'\x1b[24@' F12 F12+CONTROL+SHIFT
+    checkCode $'\x1b[34~' F20 F20
+}
+
+unittest::case::keypad() {
+    checkCode $'\x1bOM' ENTER KEYPAD_ENTER+APPLICATION
+    checkCode $'\x1bOP' F1 KEYPAD_F1
+    checkCode $'\x1b[1;2S' F4 KEYPAD_F4+SHIFT
+    checkCode $'\x1bOj' '*' KEYPAD_MULTIPLY+APPLICATION
+    checkCode $'\x1bOk' + KEYPAD_ADD+APPLICATION
+    checkCode $'\x1bOl' , KEYPAD_COMMA+APPLICATION
+    checkCode $'\x1bOm' - KEYPAD_SUBTRACT+APPLICATION
+    checkCode $'\x1bOn' . KEYPAD_DECIMAL+APPLICATION
+    checkCode $'\x1bOo' / KEYPAD_DIVIDE+APPLICATION
+    checkCode $'\x1bOp' 0 KEYPAD_0+APPLICATION
+    checkCode $'\x1bOy' 9 KEYPAD_9+APPLICATION
+    checkCode $'\x1b[7~' HOME KEYPAD_HOME
+    checkCode $'\x1b[8^' END KEYPAD_END+CONTROL
+}
+
+# The comment above readkey::code says unknown sequences become an
+# UNKNOWN-ESCAPE-SEQUENCE token, but the "..*" case pattern only matches
+# strings starting with two dots, so unknown sequences have always been
+# returned unchanged. Callers may rely on that, so it is kept.
+unittest::case::unknown-escape-sequence() {
+    checkCode $'\x1b[99~' $'\x1b[99~' $'\x1b[99~'
+    checkCode $'\x1bx' $'\x1bx' $'\x1bx'
+}
+
+unittest::case::double-escape-alone() {
+    checkCode $'\x1b\x1b' $'\x1b\x1b' $'\x1b\x1b'
+}
+
+unittest::case::empty-second-argument-is-simple() {
+    local result
+
+    readkey::code result "" < <(printf '\033[1;2A')
+    [[ "$result" == ARROW_UP ]]
+}
+
+unittest::case::multibyte-character() {
+    local LC_ALL result
+
+    LC_ALL=C.UTF-8
+
+    if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then
+        checkCode $'\303\251' $'\303\251' $'\303\251'
+    fi
+}
+
+unittest::case::fails-at-end-of-input() {
+    local result
+
+    result=old
+
+    if readkey::code result < /dev/null; then
+        return 1
+    fi
+
+    [[ -z "$result" ]]
+}
+
+unittest::case::rejects-array-subscript() {
+    local a injected
+
+    # shellcheck disable=SC2034 # Assigned through the name given to readkey.
+    a=()
+    injected=
+
+    if readkey::code 'a[injected=1]' < <(printf 'a'); then
+        return 1
+    fi
+
+    [[ -z "$injected" ]]
+}

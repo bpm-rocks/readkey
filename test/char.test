@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+
+# shellcheck disable=SC1091
+. bpm
+bpm::include unittest
+unittest::run
+
+unittest::setup() {
+    . ../libreadkey
+}
+
+unittest::case::reads-one-letter() {
+    local first second
+
+    {
+        readkey::char first
+        readkey::char second
+    } < <(printf 'ab')
+    [[ "$first" == a ]] && [[ "$second" == b ]]
+}
+
+unittest::case::reads-space() {
+    local result
+
+    readkey::char result < <(printf ' x')
+    [[ "$result" == " " ]]
+}
+
+unittest::case::reads-tab() {
+    local result
+
+    readkey::char result < <(printf '\tx')
+    [[ "$result" == $'\t' ]]
+}
+
+unittest::case::reads-newline() {
+    local result
+
+    readkey::char result < <(printf '\nx')
+    [[ "$result" == $'\n' ]]
+}
+
+unittest::case::reads-backslash() {
+    local result
+
+    readkey::char result < <(printf '\\n')
+    [[ "$result" == "\\" ]]
+}
+
+unittest::case::reads-escape() {
+    local result
+
+    readkey::char result < <(printf '\033[A')
+    [[ "$result" == $'\x1b' ]]
+}
+
+unittest::case::reads-multibyte-character() {
+    local LC_ALL first rest
+
+    LC_ALL=C.UTF-8
+    first=
+    rest=
+
+    {
+        readkey::char first
+        readkey::char rest
+    } < <(printf '\303\251z')
+
+    if [[ "${BASH_VERSINFO[0]}" -ge 4 ]]; then
+        # Bash 4 reads characters.
+        [[ "$first" == $'\303\251' ]] && [[ "$rest" == z ]]
+    else
+        # Bash 3 reads bytes.
+        [[ "$first" == $'\303' ]] && [[ "$rest" == $'\251' ]]
+    fi
+}
+
+unittest::case::fails-at-end-of-input() {
+    local result
+
+    if readkey::char result < /dev/null; then
+        return 1
+    fi
+}
+
+unittest::case::rejects-empty-name() {
+    if readkey::char "" < <(printf 'a'); then
+        return 1
+    fi
+}
+
+unittest::case::rejects-array-subscript() {
+    local a injected
+
+    # shellcheck disable=SC2034 # Assigned through the name given to readkey.
+    a=()
+    injected=
+
+    if readkey::char 'a[injected=1]' < <(printf 'a'); then
+        return 1
+    fi
+
+    [[ -z "$injected" ]]
+}
