@@ -1,0 +1,11 @@
+{
+  "name": "readkey",
+  "version": "2.0.0",
+  "description": "Read keys and escape sequences (represented as codes) from the keyboard.",
+  "repo": "bpm-rocks/readkey",
+  "license": "MIT",
+  "global": false,
+  "files": [
+    "libreadkey"
+  ]
+}

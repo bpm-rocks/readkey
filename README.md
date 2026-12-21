@@ -1,16 +1,32 @@
 BPM Library: ReadKey
 ====================
 
-Read keys and escape sequences (represented as codes) from the keyboard.
+Read single keys and escape sequences from the keyboard, and turn arrow keys, function keys and other special keys into tokens such as `ARROW_UP` or `F1`. Uses [bpm](https://github.com/bpm-rocks/bpm) for packaging; it has no dependencies.
+
+    #!/usr/bin/env bash
+    . bpm
+    bpm::include readkey
+
+    echo "Press keys, q to quit."
+
+    while readkey::code key; do
+        case "$key" in
+            q) break ;;
+            ARROW_UP) echo "Up" ;;
+            *) echo "You pressed $key" ;;
+        esac
+    done
+
+See [`example/read-loop`](example/read-loop) for a script that shows the code for each key you press.
 
 
-Installation via [BPM]
-======================
+Installation
+============
 
 Add to your `bpm.ini` file the following dependency.
 
     [dependencies]
-    readkey=*
+    readkey=^2.0.0
 
 Run `bpm install` to add the library. Finally, use it in your scripts.
 
@@ -18,17 +34,21 @@ Run `bpm install` to add the library. Finally, use it in your scripts.
     . bpm
     bpm::include readkey
 
-
-Installation Another Way
-========================
-
-You may download `libreadkey` and source it into your environment (or include it however you want in your shell scripts). The use of [BPM] is not necessary. This library has no dependencies.
+Programs that use it can be built into one file with `bpm bundle`. Without bpm, copy `libreadkey` next to your script and source it. With [bpkg](https://github.com/bpkg/bpkg), `bpkg install bpm-rocks/readkey`.
 
 
-Notes About The Library
-=======================
+Requirements
+============
 
-This library does not use the [`assign`] library. Because of this design choice, do not mix this code and variables that start with `__readkey__*`. This choice was made specifically to boost the speed. It is beneficial to have really fast response times when reading characters from the terminal. This is not a preferred practice; using [`assign`] is far safer.
+* Bash 3.2 or newer. Bash 3 and 4.0 have no `read -N`, so they use `read -n`; see the notes below.
+* bpm 2.x (`bpm=>=2.0.0 <3.0.0` in `bpm.ini`). bpm 1.x installs readkey 1.x.
+* No dependencies and no external commands. Loading the library only picks the functions that suit the running Bash.
+
+
+Notes
+=====
+
+This library does not use the [assign](https://github.com/bpm-rocks/assign) library. Because of this design choice, do not mix this code and variables that start with `__readkey__*`. This choice was made specifically to boost the speed. It is beneficial to have really fast response times when reading characters from the terminal. This is not a preferred practice; using assign is far safer.
 
 The destination for every function must be a plain variable name, such as `key`. Array elements like `keys[0]` are refused (the function returns failure without reading anything) because the subscript would be evaluated when the value is assigned.
 
@@ -109,10 +129,16 @@ Examples
     fi
 
 
+Upgrading from 1.x
+==================
+
+The functions and their results are the same as in 1.1.0 (unknown escape sequences are returned as `UNKNOWN-ESCAPE-SEQUENCE:` tokens). Version 2.0.0 is packaged for bpm 2:
+
+* It needs bpm 2.0.0 or newer (`bpm=>=2.0.0 <3.0.0`). Install bpm 2 and depend on `readkey=^2.0.0`.
+* Sourcing `libreadkey` directly works as before; it never loaded bpm.
+
+
 License
 =======
 
 This project is placed under an [MIT License](LICENSE.md).
-
-[`assign`]: https://github.com/bpm-rocks/assign
-[BPM]: https://github.com/bpm-rocks/bpm
