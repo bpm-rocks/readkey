@@ -112,13 +112,59 @@ unittest::case::keypad() {
     checkCode $'\x1b[8^' END KEYPAD_END+CONTROL
 }
 
+unittest::case::application-keypad() {
+    checkCode $'\x1bOX' = KEYPAD_EQUAL+APPLICATION
+    checkCode $'\x1bO ' ' ' KEYPAD_SPACE+APPLICATION
+    checkCode $'\x1bOI' TAB KEYPAD_TAB+APPLICATION
+    checkCode $'\x1bOE' BEGIN KEYPAD_BEGIN+APPLICATION
+    checkCode $'\x1bOH' HOME HOME+APPLICATION
+    checkCode $'\x1bOF' END END+APPLICATION
+}
+
+# xterm sends "CSI n ; m ~" and "CSI 1 ; m X" for keys with modifiers.
+unittest::case::modifier-parameters() {
+    checkCode $'\x1b[3;5~' DELETE DELETE+CONTROL
+    checkCode $'\x1b[5;2~' PAGE_UP PAGE_UP+SHIFT
+    checkCode $'\x1b[1;3A' ARROW_UP ARROW_UP+ALT
+    checkCode $'\x1b[1;4D' ARROW_LEFT ARROW_LEFT+ALT+SHIFT
+    checkCode $'\x1b[1;7H' HOME HOME+ALT+CONTROL
+    checkCode $'\x1b[1;5P' F1 KEYPAD_F1+CONTROL
+    checkCode $'\x1bO2Q' F2 KEYPAD_F2+SHIFT
+    checkCode $'\x1b[15;5~' F5 F5+CONTROL
+    checkCode $'\x1b[34;8~' F20 F20+ALT+CONTROL+SHIFT
+    checkCode $'\x1b[8;3~' END KEYPAD_END+ALT
+}
+
+# A long sequence is read completely and the next key is read on its own.
+unittest::case::long-sequence-then-key() {
+    local first second
+
+    {
+        readkey::code first x
+        readkey::code second x
+    } < <(printf '\033[34;8~\033[1;6A')
+    [[ "$first" == F20+ALT+CONTROL+SHIFT ]] && [[ "$second" == ARROW_UP+CONTROL+SHIFT ]]
+}
+
+# A modified key cut off by a pause longer than the timeout is unknown,
+# and the rest is read as separate keys.
+unittest::case::long-sequence-split-by-delay() {
+    local first second
+
+    {
+        readkey::code first x
+        readkey::code second x
+    } < <(printf '\033[3;5'; sleep 3; printf '~')
+    [[ "$first" == $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[3;5' ]] && [[ "$second" == '~' ]]
+}
+
 # Escape sequences that readkey::code does not know become
 # "UNKNOWN-ESCAPE-SEQUENCE:" followed by the raw sequence, including the
 # leading escape, for both simple and complex codes. Before 1.1.0 the
 # sequence was returned unchanged.
 unittest::case::unknown-escape-sequence() {
     checkCode $'\x1b[99~' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[99~' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[99~'
-    checkCode $'\x1b[1;3A' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[1;3A' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[1;3A'
+    checkCode $'\x1b[1;10A' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[1;10A' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[1;10A'
     checkCode $'\x1bOz' $'UNKNOWN-ESCAPE-SEQUENCE:\x1bOz' $'UNKNOWN-ESCAPE-SEQUENCE:\x1bOz'
 }
 

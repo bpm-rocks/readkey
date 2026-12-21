@@ -26,7 +26,7 @@ Installation
 Add to your `bpm.ini` file the following dependency.
 
     [dependencies]
-    readkey=^2.0.0
+    readkey=^2.1.0
 
 Run `bpm install` to add the library. Finally, use it in your scripts.
 
@@ -129,6 +129,52 @@ Examples
     fi
 
 
+Recognised keys
+===============
+
+Sequences are shown with `CSI` for `ESC [` and `SS3` for `ESC O`. The simple code is the complex code without the `KEYPAD_` prefix and without modifiers, unless another character is shown.
+
+| Complex code | Simple code | Sequences |
+|--------------|-------------|-----------|
+| `ARROW_UP`, `ARROW_DOWN`, `ARROW_RIGHT`, `ARROW_LEFT` | | `CSI A` to `CSI D`; `SS3 A` to `SS3 D` add `+APPLICATION` |
+| `HOME` | | `CSI H`, `CSI 1 ~` (VT220 Find); `SS3 H` adds `+APPLICATION` |
+| `END` | | `CSI F`, `CSI U`, `CSI 4 ~` (VT220 Select); `SS3 F` adds `+APPLICATION` |
+| `INSERT`, `DELETE` | | `CSI 2 ~` (VT220 Insert Here), `CSI 3 ~` (VT220 Remove) |
+| `PAGE_UP`, `PAGE_DOWN` | | `CSI 5 ~` (VT220 Prev Screen), `CSI S`; `CSI 6 ~` (Next Screen), `CSI T` |
+| `TAB+SHIFT` | `TAB` | `CSI Z` |
+| `F1` to `F5` | | `CSI 11 ~` to `CSI 15 ~` |
+| `F6` to `F20` | | `CSI 17 ~` to `CSI 34 ~` (VT220; `F15` is Help, `CSI 28 ~`, and `F16` is Do, `CSI 29 ~`) |
+| `KEYPAD_F1` to `KEYPAD_F4` | `F1` to `F4` | `SS3 P` to `SS3 S` (PF1 to PF4) |
+| `KEYPAD_0+APPLICATION` to `KEYPAD_9+APPLICATION` | `0` to `9` | `SS3 p` to `SS3 y` |
+| `KEYPAD_MULTIPLY`, `KEYPAD_ADD`, `KEYPAD_COMMA`, `KEYPAD_SUBTRACT`, `KEYPAD_DECIMAL`, `KEYPAD_DIVIDE`, `KEYPAD_EQUAL`, each `+APPLICATION` | `*` `+` `,` `-` `.` `/` `=` | `SS3 j`, `k`, `l`, `m`, `n`, `o`, `X` |
+| `KEYPAD_ENTER+APPLICATION`, `KEYPAD_TAB+APPLICATION` | `ENTER`, `TAB` | `SS3 M`, `SS3 I` |
+| `KEYPAD_SPACE+APPLICATION` | a space | `SS3` followed by a space |
+| `KEYPAD_BEGIN` (keypad 5 with Num Lock off) | `BEGIN` | `CSI E`, `CSI G`; `SS3 E` adds `+APPLICATION` |
+| `KEYPAD_HOME`, `KEYPAD_END` | `HOME`, `END` | `CSI 7 ~`, `CSI 8 ~` |
+| `ESCAPE`, `ENTER`, `TAB`, `BACKSPACE`, `BACKSPACE+SHIFT` | | Escape alone, `\n` or `\r`, `\t`, `\x08`, `\x7f` |
+
+Modifiers are added in alphabetical order: `+ALT`, `+APPLICATION`, `+CONTROL`, `+SHIFT`, as in `ARROW_UP+CONTROL+SHIFT`. They come from:
+
+* xterm parameters, for every key above that has a `CSI 1 ~` to `CSI 34 ~`, `CSI A` to `CSI H` or `SS3 P` to `SS3 S` form: `CSI n ; m ~`, `CSI 1 ; m X` and the older `SS3 m P` to `SS3 m S`. `m` is 2 `SHIFT`, 3 `ALT`, 4 `ALT+SHIFT`, 5 `CONTROL`, 6 `CONTROL+SHIFT`, 7 `ALT+CONTROL` or 8 `ALT+CONTROL+SHIFT`. For example, Ctrl+Delete is `CSI 3 ; 5 ~`, `DELETE+CONTROL`. Meta (9 and up) is not decoded; `CSI 1 ; 9 H` and `CSI 1 ; 9 F` are `HOME+ALT` and `END+ALT` as in 1.x.
+* rxvt: `$` (`SHIFT`), `^` (`CONTROL`) or `@` (`CONTROL+SHIFT`) in place of `~` (only `^` for F1 to F10), `CSI a` to `CSI d` (`+SHIFT`), `SS3 a` to `SS3 d` (`+CONTROL`), and an extra escape before the arrow keys and `CSI 1 ~` to `CSI 6 ~` (`+ALT`).
+* `+APPLICATION` marks a key sent in application mode.
+
+Which terminals send what: VT100 and VT220 send `SS3 P` to `SS3 S` for PF1 to PF4, and xterm and most terminals send them for F1 to F4. The `CSI n ~` codes for the editing keys and F6 to F20 come from the VT220 and nearly every terminal; `CSI 11 ~` to `CSI 15 ~` (F1 to F5) come from rxvt, PuTTY and old xterm. `CSI G` is keypad 5 on the Linux console. Modifier parameters come from xterm and terminals that copy it (VTE, Konsole, iTerm2, kitty, Windows Terminal and others).
+
+Only 7-bit sequences are recognised. A VT220 set to send 8-bit controls uses the single bytes `0x9b` for `CSI` and `0x8f` for `SS3`; these are returned as they are, because the same bytes occur inside UTF-8 characters when Bash 3 or the C locale reads bytes (`ě` is `0xc4 0x9b`).
+
+
+Application keypad mode
+-----------------------
+
+The numeric keypad sends digits and symbols until a program turns on application keypad mode (DECKPAM). Then VT100 and VT220 terminals, and others that emulate them, send `SS3` codes such as `KEYPAD_7+APPLICATION`. Many PC terminals still send digits while Num Lock is on. Turn the mode off (DECKPNM) before exiting.
+
+    printf '\033='    # Application keypad mode on
+    printf '\033>'    # Back to numeric keypad mode
+
+Application cursor key mode (`printf '\033[?1h'`, off with `printf '\033[?1l'`) makes the arrow keys, Home and End send `SS3` codes, which add `+APPLICATION`. `tput smkx` and `tput rmkx` usually turn both modes on and off.
+
+
 Upgrading from 1.x
 ==================
 
@@ -137,6 +183,11 @@ The functions and their results are the same as in 1.1.0 (unknown escape sequenc
 * It needs bpm 2.0.0 or newer (`bpm=>=2.0.0 <3.0.0`). Install bpm 2 and depend on `readkey=^2.0.0`.
 * Sourcing `libreadkey` directly works as before; it never loaded bpm.
 
+
+Changes in 2.1.0
+================
+
+More keys are recognised; see [Recognised keys](#recognised-keys). Keys with xterm modifier parameters, such as `CSI 3 ; 5 ~`, `CSI 1 ; 3 A` and `CSI 15 ; 5 ~`, the application-mode `SS3 H`, `SS3 F`, `SS3 X`, `SS3 I`, `SS3 E` and `SS3` space, and `CSI E` and `CSI G` now return tokens instead of `UNKNOWN-ESCAPE-SEQUENCE:` tokens. Every code returned by 2.0.0 is unchanged.
 
 License
 =======

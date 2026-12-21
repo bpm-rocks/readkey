@@ -310,3 +310,75 @@ unittest::case::every-known-escape-sequence() {
 
     ! $failed
 }
+
+# Keys added in 2.1.0 without a modifier parameter.
+unittest::case::new-unmodified-sequences() {
+    local failed
+
+    failed=false
+
+    checkCode $'\x1bOH' HOME HOME+APPLICATION || failed=true
+    checkCode $'\x1bOF' END END+APPLICATION || failed=true
+    checkCode $'\x1bOX' = KEYPAD_EQUAL+APPLICATION || failed=true
+    checkCode $'\x1bO ' ' ' KEYPAD_SPACE+APPLICATION || failed=true
+    checkCode $'\x1bOI' TAB KEYPAD_TAB+APPLICATION || failed=true
+    checkCode $'\x1b[E' BEGIN KEYPAD_BEGIN || failed=true
+    checkCode $'\x1b[G' BEGIN KEYPAD_BEGIN || failed=true
+    checkCode $'\x1bOE' BEGIN KEYPAD_BEGIN+APPLICATION || failed=true
+
+    ! $failed
+}
+
+# Every key with every xterm modifier parameter from 2 to 8, in each
+# form: "CSI n ; m ~", "CSI 1 ; m X" and "SS3 m X" (F1 to F4 only).
+# Some of these were already listed in 2.0.0 (such as $'\x1b[11;2~'
+# and $'\x1b[1;5A') and must give the same codes as before.
+unittest::case::every-modifier-parameter() {
+    local base failed i modifier modifiers number pair
+
+    failed=false
+    modifiers=(x x SHIFT ALT ALT+SHIFT CONTROL CONTROL+SHIFT ALT+CONTROL ALT+CONTROL+SHIFT)
+
+    for (( i = 2; i <= 8; i++ )); do
+        modifier=${modifiers[i]}
+
+        for pair in 1:HOME 2:INSERT 3:DELETE 4:END 5:PAGE_UP 6:PAGE_DOWN \
+                7:KEYPAD_HOME 8:KEYPAD_END 11:F1 12:F2 13:F3 14:F4 15:F5 \
+                17:F6 18:F7 19:F8 20:F9 21:F10 23:F11 24:F12 25:F13 26:F14 \
+                28:F15 29:F16 31:F17 32:F18 33:F19 34:F20; do
+            number=${pair%%:*}
+            base=${pair#*:}
+            checkCode $'\x1b['"$number;$i~" "${base#KEYPAD_}" "$base+$modifier" || failed=true
+        done
+
+        for pair in A:ARROW_UP B:ARROW_DOWN C:ARROW_RIGHT D:ARROW_LEFT \
+                E:KEYPAD_BEGIN F:END H:HOME P:KEYPAD_F1 Q:KEYPAD_F2 \
+                R:KEYPAD_F3 S:KEYPAD_F4; do
+            base=${pair#*:}
+            checkCode $'\x1b[1;'"$i${pair%%:*}" "${base#KEYPAD_}" "$base+$modifier" || failed=true
+        done
+
+        for pair in P:KEYPAD_F1 Q:KEYPAD_F2 R:KEYPAD_F3 S:KEYPAD_F4; do
+            base=${pair#*:}
+            checkCode $'\x1bO'"$i${pair%%:*}" "${base#KEYPAD_}" "$base+$modifier" || failed=true
+        done
+    done
+
+    ! $failed
+}
+
+# Sequences that look like modified keys but are not known.
+unittest::case::unknown-modifier-parameters() {
+    local failed sequence
+
+    failed=false
+
+    for sequence in $'\x1b[1;9A' $'\x1b[1;1A' $'\x1b[3;9~' $'\x1b[3;10~' \
+            $'\x1b[99;5~' $'\x1b[9;5~' $'\x1b[16;5~' $'\x1b[03;5~' \
+            $'\x1b[2;5A' $'\x1b[1;2;5~' $'\x1b[;5~' $'\x1b[1;5Z' \
+            $'\x1bO5A' $'\x1bO9P' $'\x1bO1;5P' $'\x1b[3;5' $'\x1b[3;'; do
+        checkCode "$sequence" "UNKNOWN-ESCAPE-SEQUENCE:$sequence" "UNKNOWN-ESCAPE-SEQUENCE:$sequence" || failed=true
+    done
+
+    ! $failed
+}

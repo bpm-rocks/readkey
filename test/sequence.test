@@ -50,6 +50,50 @@ unittest::case::reads-tilde-sequence() {
     [[ "$result" == $'\x1b[11;2~' ]]
 }
 
+unittest::case::reads-long-tilde-sequence() {
+    local first second
+
+    {
+        readkey::sequence first
+        readkey::sequence second
+    } < <(printf '\033[34;8~x')
+    [[ "$first" == $'\x1b[34;8~' ]] && [[ "$second" == x ]]
+}
+
+unittest::case::reads-application-modifier-sequence() {
+    local first second
+
+    {
+        readkey::sequence first
+        readkey::sequence second
+    } < <(printf '\033O5Px')
+    [[ "$first" == $'\x1bO5P' ]] && [[ "$second" == x ]]
+}
+
+unittest::case::reads-application-space() {
+    local first second
+
+    {
+        readkey::sequence first
+        readkey::sequence second
+    } < <(printf '\033O x')
+    [[ "$first" == $'\x1bO ' ]] && [[ "$second" == x ]]
+}
+
+# Every sequence for a key ends at the first character that is not a
+# digit or semicolon, so back-to-back keys are split correctly.
+unittest::case::reads-back-to-back-sequences() {
+    local a b c d
+
+    {
+        readkey::sequence a
+        readkey::sequence b
+        readkey::sequence c
+        readkey::sequence d
+    } < <(printf '\033[3;5~\033OX\033[1;3A\033Op')
+    [[ "$a" == $'\x1b[3;5~' ]] && [[ "$b" == $'\x1bOX' ]] && [[ "$c" == $'\x1b[1;3A' ]] && [[ "$d" == $'\x1bOp' ]]
+}
+
 unittest::case::reads-application-sequence() {
     local result
 

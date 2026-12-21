@@ -172,9 +172,16 @@ readkey::sequence() {
 # | KEYPAD_ENTER           | ENTER       |
 # | KEYPAD_ADD+APPLICATION | +           |
 #
+# Sequences with an xterm modifier parameter, "CSI n ; m ~",
+# "CSI 1 ; m X" and "SS3 m P" to "SS3 m S", are decoded for every key
+# below that has an unmodified form: m is 2 (SHIFT), 3 (ALT),
+# 4 (ALT+SHIFT), 5 (CONTROL), 6 (CONTROL+SHIFT), 7 (ALT+CONTROL) or
+# 8 (ALT+CONTROL+SHIFT). Only 7-bit sequences (ESC [ and ESC O) are
+# recognised; the 8-bit C1 bytes 0x9b and 0x8f are returned as they are.
+#
 # Exits successfully when one or more characters were read.
 readkey::code() {
-    local __readkey__code__result __readkey__code__status
+    local __readkey__code__base __readkey__code__final __readkey__code__key __readkey__code__modifier __readkey__code__number __readkey__code__result __readkey__code__status
 
     if [[ "${1-}" != [a-zA-Z_]* || "$1" == *[!a-zA-Z0-9_]* ]]; then
         return 1
@@ -239,6 +246,7 @@ readkey::code() {
         $'\x1b[1^') __readkey__code__result=HOME${2:++CONTROL} ;;
         $'\x1b[1@') __readkey__code__result=HOME${2:++CONTROL+SHIFT} ;;
         $'\x1b\x1b[1~') __readkey__code__result=HOME${2:++ALT} ;;
+        $'\x1bOH') __readkey__code__result=HOME${2:++APPLICATION} ;;
 
         $'\x1b[2~') __readkey__code__result=INSERT ;;
         $'\x1b[2$') __readkey__code__result=INSERT${2:++SHIFT} ;;
@@ -263,6 +271,7 @@ readkey::code() {
         $'\x1b[4^') __readkey__code__result=END${2:++CONTROL} ;;
         $'\x1b[4@') __readkey__code__result=END${2:++CONTROL+SHIFT} ;;
         $'\x1b\x1b[4~') __readkey__code__result=END${2:++ALT} ;;
+        $'\x1bOF') __readkey__code__result=END${2:++APPLICATION} ;;
 
         $'\x1b[S') __readkey__code__result=PAGE_UP ;;
         $'\x1b[5~') __readkey__code__result=PAGE_UP ;;
@@ -405,6 +414,14 @@ readkey::code() {
         $'\x1bOw') __readkey__code__result=${2:+KEYPAD_}7${2:++APPLICATION} ;;
         $'\x1bOx') __readkey__code__result=${2:+KEYPAD_}8${2:++APPLICATION} ;;
         $'\x1bOy') __readkey__code__result=${2:+KEYPAD_}9${2:++APPLICATION} ;;
+        $'\x1bOX') if [[ -z "${2-}" ]]; then __readkey__code__result='='; else __readkey__code__result=KEYPAD_EQUAL+APPLICATION; fi ;;
+        $'\x1bO ') if [[ -z "${2-}" ]]; then __readkey__code__result=' '; else __readkey__code__result=KEYPAD_SPACE+APPLICATION; fi ;;
+        $'\x1bOI') __readkey__code__result=${2:+KEYPAD_}TAB${2:++APPLICATION} ;;
+
+        # Keypad 5 with Num Lock off
+        $'\x1b[E') __readkey__code__result=${2:+KEYPAD_}BEGIN ;;
+        $'\x1b[G') __readkey__code__result=${2:+KEYPAD_}BEGIN ;;
+        $'\x1bOE') __readkey__code__result=${2:+KEYPAD_}BEGIN${2:++APPLICATION} ;;
 
         $'\x1b[7~') __readkey__code__result=${2:+KEYPAD_}HOME ;;
         $'\x1b[7$') __readkey__code__result=${2:+KEYPAD_}HOME${2:++SHIFT} ;;
@@ -415,6 +432,85 @@ readkey::code() {
         $'\x1b[8$') __readkey__code__result=${2:+KEYPAD_}END${2:++SHIFT} ;;
         $'\x1b[8^') __readkey__code__result=${2:+KEYPAD_}END${2:++CONTROL} ;;
         $'\x1b[8@') __readkey__code__result=${2:+KEYPAD_}END${2:++CONTROL+SHIFT} ;;
+
+        # xterm modifier parameters for the keys above, such as
+        # $'\x1b[3;5~' (DELETE+CONTROL) or $'\x1b[1;3A' (ARROW_UP+ALT).
+        # Sequences listed above take precedence.
+        $'\x1b['[0-9]*';'[2-8][~ABCDEFHPQRS]|$'\x1bO'[2-8][PQRS])
+            __readkey__code__final=${__readkey__code__result#"${__readkey__code__result%?}"}
+            __readkey__code__modifier=${__readkey__code__result%?}
+            __readkey__code__modifier=${__readkey__code__modifier#"${__readkey__code__modifier%?}"}
+
+            if [[ "$__readkey__code__result" == $'\x1bO'* ]]; then
+                __readkey__code__number=1
+                __readkey__code__key=$'\x1bO'$__readkey__code__modifier$__readkey__code__final
+            else
+                __readkey__code__number=${__readkey__code__result#$'\x1b['}
+                __readkey__code__number=${__readkey__code__number%%;*}
+                __readkey__code__key=$'\x1b['$__readkey__code__number\;$__readkey__code__modifier$__readkey__code__final
+            fi
+
+            case $__readkey__code__number$__readkey__code__final in
+                1A) __readkey__code__base=ARROW_UP ;;
+                1B) __readkey__code__base=ARROW_DOWN ;;
+                1C) __readkey__code__base=ARROW_RIGHT ;;
+                1D) __readkey__code__base=ARROW_LEFT ;;
+                1E) __readkey__code__base=KEYPAD_BEGIN ;;
+                1F) __readkey__code__base=END ;;
+                1H) __readkey__code__base=HOME ;;
+                1P) __readkey__code__base=KEYPAD_F1 ;;
+                1Q) __readkey__code__base=KEYPAD_F2 ;;
+                1R) __readkey__code__base=KEYPAD_F3 ;;
+                1S) __readkey__code__base=KEYPAD_F4 ;;
+                '1~') __readkey__code__base=HOME ;;
+                '2~') __readkey__code__base=INSERT ;;
+                '3~') __readkey__code__base=DELETE ;;
+                '4~') __readkey__code__base=END ;;
+                '5~') __readkey__code__base=PAGE_UP ;;
+                '6~') __readkey__code__base=PAGE_DOWN ;;
+                '7~') __readkey__code__base=KEYPAD_HOME ;;
+                '8~') __readkey__code__base=KEYPAD_END ;;
+                '11~') __readkey__code__base=F1 ;;
+                '12~') __readkey__code__base=F2 ;;
+                '13~') __readkey__code__base=F3 ;;
+                '14~') __readkey__code__base=F4 ;;
+                '15~') __readkey__code__base=F5 ;;
+                '17~') __readkey__code__base=F6 ;;
+                '18~') __readkey__code__base=F7 ;;
+                '19~') __readkey__code__base=F8 ;;
+                '20~') __readkey__code__base=F9 ;;
+                '21~') __readkey__code__base=F10 ;;
+                '23~') __readkey__code__base=F11 ;;
+                '24~') __readkey__code__base=F12 ;;
+                '25~') __readkey__code__base=F13 ;;
+                '26~') __readkey__code__base=F14 ;;
+                '28~') __readkey__code__base=F15 ;;
+                '29~') __readkey__code__base=F16 ;;
+                '31~') __readkey__code__base=F17 ;;
+                '32~') __readkey__code__base=F18 ;;
+                '33~') __readkey__code__base=F19 ;;
+                '34~') __readkey__code__base=F20 ;;
+                *) __readkey__code__base= ;;
+            esac
+
+            # The sequence must be exactly the rebuilt one, so extra
+            # parameters such as $'\x1b[1;2;5~' stay unknown.
+            if [[ -z "$__readkey__code__base" || "$__readkey__code__result" != "$__readkey__code__key" ]]; then
+                __readkey__code__result="UNKNOWN-ESCAPE-SEQUENCE:$__readkey__code__result"
+            elif [[ -z "${2-}" ]]; then
+                __readkey__code__result=${__readkey__code__base#KEYPAD_}
+            else
+                case $__readkey__code__modifier in
+                    2) __readkey__code__result=$__readkey__code__base+SHIFT ;;
+                    3) __readkey__code__result=$__readkey__code__base+ALT ;;
+                    4) __readkey__code__result=$__readkey__code__base+ALT+SHIFT ;;
+                    5) __readkey__code__result=$__readkey__code__base+CONTROL ;;
+                    6) __readkey__code__result=$__readkey__code__base+CONTROL+SHIFT ;;
+                    7) __readkey__code__result=$__readkey__code__base+ALT+CONTROL ;;
+                    8) __readkey__code__result=$__readkey__code__base+ALT+CONTROL+SHIFT ;;
+                esac
+            fi
+            ;;
 
         # Any other escape sequence: an escape followed by one or more
         # characters. A lone escape is handled below.
