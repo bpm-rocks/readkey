@@ -1,0 +1,312 @@
+#!/usr/bin/env bash
+
+# Proves readkey::code maps every single character and every escape
+# sequence it knows about exactly as it did in 1.0.1. The table of
+# sequences lists every sequence in the case statement of readkey::code
+# with the simple and complex codes that 1.0.1 returned for it.
+
+# shellcheck disable=SC1091
+. bpm
+bpm::include unittest
+unittest::run
+
+unittest::setup() {
+    . ../libreadkey
+}
+
+# Reads one code from the input, using a pipe instead of process
+# substitution. Bash 3.2 crashes after a few hundred process
+# substitutions in one function, and these tests need many.
+#
+# $1 - Destination variable.
+# $2 - Input to send.
+# $3 - Passed to readkey::code as the second argument.
+readCode() {
+    local readCode__result
+
+    # The trailing period preserves any newline in the result.
+    readCode__result=$(printf '%s' "$2" | { readkey::code readCode__code "$3"; printf '%s.' "${readCode__code-}"; })
+    printf -v "$1" %s "${readCode__result%.}"
+}
+
+# Reads one code from the input and compares it against the expected
+# simple and complex tokens.
+#
+# $1 - Input to send.
+# $2 - Expected simple code.
+# $3 - Expected complex code.
+checkCode() {
+    local result
+
+    readCode result "$1" ""
+
+    if [[ "$result" != "$2" ]]; then
+        echo "Simple code for $(printf %q "$1"): expected $(printf %q "$2"), got $(printf %q "$result")" >&2
+        return 1
+    fi
+
+    readCode result "$1" x
+
+    if [[ "$result" != "$3" ]]; then
+        echo "Complex code for $(printf %q "$1"): expected $(printf %q "$3"), got $(printf %q "$result")" >&2
+        return 1
+    fi
+}
+
+# Every byte from 0x01 to 0x7f except escape. Control characters with a
+# token get that token; everything else is returned unchanged.
+unittest::case::every-ascii-character() {
+    local byte expectedComplex expectedSimple i failed
+
+    failed=false
+
+    for (( i = 1; i < 128; i++ )); do
+        if [[ "$i" == 27 ]]; then
+            continue
+        fi
+
+        printf -v byte %b "$(printf '\\0%03o' "$i")"
+        expectedSimple=$byte
+        expectedComplex=$byte
+
+        case $i in
+            8)
+                expectedSimple=BACKSPACE
+                expectedComplex=BACKSPACE
+                ;;
+            9)
+                expectedSimple=TAB
+                expectedComplex=TAB
+                ;;
+            10|13)
+                expectedSimple=ENTER
+                expectedComplex=ENTER
+                ;;
+            127)
+                expectedSimple=BACKSPACE
+                expectedComplex=BACKSPACE+SHIFT
+                ;;
+        esac
+
+        checkCode "$byte" "$expectedSimple" "$expectedComplex" || failed=true
+    done
+
+    ! $failed
+}
+
+# Bytes 0x80 to 0xff are single characters in the C locale and are
+# returned unchanged.
+unittest::case::every-high-byte-in-c-locale() {
+    local byte i failed LC_ALL
+
+    LC_ALL=C
+    failed=false
+
+    for (( i = 128; i < 256; i++ )); do
+        printf -v byte %b "$(printf '\\0%03o' "$i")"
+        checkCode "$byte" "$byte" "$byte" || failed=true
+    done
+
+    ! $failed
+}
+
+# Generated from the case statement in readkey::code, using the 1.0.1
+# library to produce the expected codes.
+unittest::case::every-known-escape-sequence() {
+    local failed
+
+    failed=false
+
+    checkCode $'\x1b[A' ARROW_UP ARROW_UP || failed=true
+    checkCode $'\x1b[1;2A' ARROW_UP ARROW_UP+SHIFT || failed=true
+    checkCode $'\x1b[a' ARROW_UP ARROW_UP+SHIFT || failed=true
+    checkCode $'\x1bOa' ARROW_UP ARROW_UP+CONTROL || failed=true
+    checkCode $'\x1b[1;5A' ARROW_UP ARROW_UP+CONTROL || failed=true
+    checkCode $'\x1b[1;6A' ARROW_UP ARROW_UP+CONTROL+SHIFT || failed=true
+    checkCode $'\x1bOA' ARROW_UP ARROW_UP+APPLICATION || failed=true
+    checkCode $'\x1b\x1b[A' ARROW_UP ARROW_UP+ALT || failed=true
+    checkCode $'\x1b[B' ARROW_DOWN ARROW_DOWN || failed=true
+    checkCode $'\x1b[1;2B' ARROW_DOWN ARROW_DOWN+SHIFT || failed=true
+    checkCode $'\x1b[b' ARROW_DOWN ARROW_DOWN+SHIFT || failed=true
+    checkCode $'\x1bOb' ARROW_DOWN ARROW_DOWN+CONTROL || failed=true
+    checkCode $'\x1b[1;5B' ARROW_DOWN ARROW_DOWN+CONTROL || failed=true
+    checkCode $'\x1b[1;6B' ARROW_DOWN ARROW_DOWN+CONTROL+SHIFT || failed=true
+    checkCode $'\x1bOB' ARROW_DOWN ARROW_DOWN+APPLICATION || failed=true
+    checkCode $'\x1b\x1b[B' ARROW_DOWN ARROW_DOWN+ALT || failed=true
+    checkCode $'\x1b[C' ARROW_RIGHT ARROW_RIGHT || failed=true
+    checkCode $'\x1b[1;2C' ARROW_RIGHT ARROW_RIGHT+SHIFT || failed=true
+    checkCode $'\x1b[c' ARROW_RIGHT ARROW_RIGHT+SHIFT || failed=true
+    checkCode $'\x1bOc' ARROW_RIGHT ARROW_RIGHT+CONTROL || failed=true
+    checkCode $'\x1b[1;5C' ARROW_RIGHT ARROW_RIGHT+CONTROL || failed=true
+    checkCode $'\x1b[1;6C' ARROW_RIGHT ARROW_RIGHT+CONTROL+SHIFT || failed=true
+    checkCode $'\x1bOC' ARROW_RIGHT ARROW_RIGHT+APPLICATION || failed=true
+    checkCode $'\x1b\x1b[C' ARROW_RIGHT ARROW_RIGHT+ALT || failed=true
+    checkCode $'\x1b[D' ARROW_LEFT ARROW_LEFT || failed=true
+    checkCode $'\x1b[1;2D' ARROW_LEFT ARROW_LEFT+SHIFT || failed=true
+    checkCode $'\x1b[d' ARROW_LEFT ARROW_LEFT+SHIFT || failed=true
+    checkCode $'\x1bOd' ARROW_LEFT ARROW_LEFT+CONTROL || failed=true
+    checkCode $'\x1b[1;5D' ARROW_LEFT ARROW_LEFT+CONTROL || failed=true
+    checkCode $'\x1b[1;6D' ARROW_LEFT ARROW_LEFT+CONTROL+SHIFT || failed=true
+    checkCode $'\x1bOD' ARROW_LEFT ARROW_LEFT+APPLICATION || failed=true
+    checkCode $'\x1b\x1b[D' ARROW_LEFT ARROW_LEFT+ALT || failed=true
+    checkCode $'\x1b[Z' TAB TAB+SHIFT || failed=true
+    checkCode $'\x1b[1~' HOME HOME || failed=true
+    checkCode $'\x1b[H' HOME HOME || failed=true
+    checkCode $'\x1b[1;5H' HOME HOME+CONTROL || failed=true
+    checkCode $'\x1b[1;6H' HOME HOME+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[1;2H' HOME HOME+SHIFT || failed=true
+    checkCode $'\x1b[1;9H' HOME HOME+ALT || failed=true
+    checkCode $'\x1b[1$' HOME HOME+SHIFT || failed=true
+    checkCode $'\x1b[1^' HOME HOME+CONTROL || failed=true
+    checkCode $'\x1b[1@' HOME HOME+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b\x1b[1~' HOME HOME+ALT || failed=true
+    checkCode $'\x1b[2~' INSERT INSERT || failed=true
+    checkCode $'\x1b[2$' INSERT INSERT+SHIFT || failed=true
+    checkCode $'\x1b[2^' INSERT INSERT+CONTROL || failed=true
+    checkCode $'\x1b[2@' INSERT INSERT+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b\x1b[2~' INSERT INSERT+ALT || failed=true
+    checkCode $'\x1b[3~' DELETE DELETE || failed=true
+    checkCode $'\x1b[3$' DELETE DELETE+SHIFT || failed=true
+    checkCode $'\x1b[3^' DELETE DELETE+CONTROL || failed=true
+    checkCode $'\x1b[3@' DELETE DELETE+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b\x1b[3~' DELETE DELETE+ALT || failed=true
+    checkCode $'\x1b[4~' END END || failed=true
+    checkCode $'\x1b[F' END END || failed=true
+    checkCode $'\x1b[U' END END || failed=true
+    checkCode $'\x1b[1;5F' END END+CONTROL || failed=true
+    checkCode $'\x1b[1;6F' END END+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[1;2F' END END+SHIFT || failed=true
+    checkCode $'\x1b[1;9F' END END+ALT || failed=true
+    checkCode $'\x1b[4$' END END+SHIFT || failed=true
+    checkCode $'\x1b[4^' END END+CONTROL || failed=true
+    checkCode $'\x1b[4@' END END+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b\x1b[4~' END END+ALT || failed=true
+    checkCode $'\x1b[S' PAGE_UP PAGE_UP || failed=true
+    checkCode $'\x1b[5~' PAGE_UP PAGE_UP || failed=true
+    checkCode $'\x1b[5$' PAGE_UP PAGE_UP+SHIFT || failed=true
+    checkCode $'\x1b[5^' PAGE_UP PAGE_UP+CONTROL || failed=true
+    checkCode $'\x1b[5@' PAGE_UP PAGE_UP+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b\x1b[5~' PAGE_UP PAGE_UP+ALT || failed=true
+    checkCode $'\x1b[T' PAGE_DOWN PAGE_DOWN || failed=true
+    checkCode $'\x1b[6~' PAGE_DOWN PAGE_DOWN || failed=true
+    checkCode $'\x1b[6$' PAGE_DOWN PAGE_DOWN+SHIFT || failed=true
+    checkCode $'\x1b[6^' PAGE_DOWN PAGE_DOWN+CONTROL || failed=true
+    checkCode $'\x1b[6@' PAGE_DOWN PAGE_DOWN+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b\x1b[6~' PAGE_DOWN PAGE_DOWN+ALT || failed=true
+    checkCode $'\x1b[11~' F1 F1 || failed=true
+    checkCode $'\x1b[11^' F1 F1+CONTROL || failed=true
+    checkCode $'\x1b[11;2~' F1 F1+SHIFT || failed=true
+    checkCode $'\x1b[12~' F2 F2 || failed=true
+    checkCode $'\x1b[12^' F2 F2+CONTROL || failed=true
+    checkCode $'\x1b[12;2~' F2 F2+SHIFT || failed=true
+    checkCode $'\x1b[13~' F3 F3 || failed=true
+    checkCode $'\x1b[13^' F3 F3+CONTROL || failed=true
+    checkCode $'\x1b[13;2~' F3 F3+SHIFT || failed=true
+    checkCode $'\x1b[14~' F4 F4 || failed=true
+    checkCode $'\x1b[14^' F4 F4+CONTROL || failed=true
+    checkCode $'\x1b[14;2~' F4 F4+SHIFT || failed=true
+    checkCode $'\x1b[15~' F5 F5 || failed=true
+    checkCode $'\x1b[15^' F5 F5+CONTROL || failed=true
+    checkCode $'\x1b[15;2~' F5 F5+SHIFT || failed=true
+    checkCode $'\x1b[17~' F6 F6 || failed=true
+    checkCode $'\x1b[17^' F6 F6+CONTROL || failed=true
+    checkCode $'\x1b[17;2~' F6 F6+SHIFT || failed=true
+    checkCode $'\x1b[18~' F7 F7 || failed=true
+    checkCode $'\x1b[18^' F7 F7+CONTROL || failed=true
+    checkCode $'\x1b[18;2~' F7 F7+SHIFT || failed=true
+    checkCode $'\x1b[19~' F8 F8 || failed=true
+    checkCode $'\x1b[19^' F8 F8+CONTROL || failed=true
+    checkCode $'\x1b[19;2~' F8 F8+SHIFT || failed=true
+    checkCode $'\x1b[20~' F9 F9 || failed=true
+    checkCode $'\x1b[20^' F9 F9+CONTROL || failed=true
+    checkCode $'\x1b[20;2~' F9 F9+SHIFT || failed=true
+    checkCode $'\x1b[21~' F10 F10 || failed=true
+    checkCode $'\x1b[21^' F10 F10+CONTROL || failed=true
+    checkCode $'\x1b[21;2~' F10 F10+SHIFT || failed=true
+    checkCode $'\x1b[23~' F11 F11 || failed=true
+    checkCode $'\x1b[23$' F11 F11+SHIFT || failed=true
+    checkCode $'\x1b[23;2~' F11 F11+SHIFT || failed=true
+    checkCode $'\x1b[23^' F11 F11+CONTROL || failed=true
+    checkCode $'\x1b[23@' F11 F11+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[24~' F12 F12 || failed=true
+    checkCode $'\x1b[24$' F12 F12+SHIFT || failed=true
+    checkCode $'\x1b[24;2~' F12 F12+SHIFT || failed=true
+    checkCode $'\x1b[24^' F12 F12+CONTROL || failed=true
+    checkCode $'\x1b[24@' F12 F12+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[25~' F13 F13 || failed=true
+    checkCode $'\x1b[25$' F13 F13+SHIFT || failed=true
+    checkCode $'\x1b[25;2~' F13 F13+SHIFT || failed=true
+    checkCode $'\x1b[25^' F13 F13+CONTROL || failed=true
+    checkCode $'\x1b[25@' F13 F13+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[26~' F14 F14 || failed=true
+    checkCode $'\x1b[26$' F14 F14+SHIFT || failed=true
+    checkCode $'\x1b[26;2~' F14 F14+SHIFT || failed=true
+    checkCode $'\x1b[26^' F14 F14+CONTROL || failed=true
+    checkCode $'\x1b[26@' F14 F14+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[28~' F15 F15 || failed=true
+    checkCode $'\x1b[28$' F15 F15+SHIFT || failed=true
+    checkCode $'\x1b[28;2~' F15 F15+SHIFT || failed=true
+    checkCode $'\x1b[28^' F15 F15+CONTROL || failed=true
+    checkCode $'\x1b[28@' F15 F15+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[29~' F16 F16 || failed=true
+    checkCode $'\x1b[29$' F16 F16+SHIFT || failed=true
+    checkCode $'\x1b[29;2~' F16 F16+SHIFT || failed=true
+    checkCode $'\x1b[29^' F16 F16+CONTROL || failed=true
+    checkCode $'\x1b[29@' F16 F16+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[31~' F17 F17 || failed=true
+    checkCode $'\x1b[31$' F17 F17+SHIFT || failed=true
+    checkCode $'\x1b[31;2~' F17 F17+SHIFT || failed=true
+    checkCode $'\x1b[31^' F17 F17+CONTROL || failed=true
+    checkCode $'\x1b[31@' F17 F17+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[32~' F18 F18 || failed=true
+    checkCode $'\x1b[32$' F18 F18+SHIFT || failed=true
+    checkCode $'\x1b[32;2~' F18 F18+SHIFT || failed=true
+    checkCode $'\x1b[32^' F18 F18+CONTROL || failed=true
+    checkCode $'\x1b[32@' F18 F18+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[33~' F19 F19 || failed=true
+    checkCode $'\x1b[33$' F19 F19+SHIFT || failed=true
+    checkCode $'\x1b[33;2~' F19 F19+SHIFT || failed=true
+    checkCode $'\x1b[33^' F19 F19+CONTROL || failed=true
+    checkCode $'\x1b[33@' F19 F19+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[34~' F20 F20 || failed=true
+    checkCode $'\x1b[34$' F20 F20+SHIFT || failed=true
+    checkCode $'\x1b[34;2~' F20 F20+SHIFT || failed=true
+    checkCode $'\x1b[34^' F20 F20+CONTROL || failed=true
+    checkCode $'\x1b[34@' F20 F20+CONTROL+SHIFT || failed=true
+    checkCode $'\x1bOM' ENTER KEYPAD_ENTER+APPLICATION || failed=true
+    checkCode $'\x1bOP' F1 KEYPAD_F1 || failed=true
+    checkCode $'\x1b[1;2P' F1 KEYPAD_F1+SHIFT || failed=true
+    checkCode $'\x1bOQ' F2 KEYPAD_F2 || failed=true
+    checkCode $'\x1b[1;2Q' F2 KEYPAD_F2+SHIFT || failed=true
+    checkCode $'\x1bOR' F3 KEYPAD_F3 || failed=true
+    checkCode $'\x1b[1;2R' F3 KEYPAD_F3+SHIFT || failed=true
+    checkCode $'\x1bOS' F4 KEYPAD_F4 || failed=true
+    checkCode $'\x1b[1;2S' F4 KEYPAD_F4+SHIFT || failed=true
+    checkCode $'\x1bOj' \* KEYPAD_MULTIPLY+APPLICATION || failed=true
+    checkCode $'\x1bOk' + KEYPAD_ADD+APPLICATION || failed=true
+    checkCode $'\x1bOl' \, KEYPAD_COMMA+APPLICATION || failed=true
+    checkCode $'\x1bOm' - KEYPAD_SUBTRACT+APPLICATION || failed=true
+    checkCode $'\x1bOn' . KEYPAD_DECIMAL+APPLICATION || failed=true
+    checkCode $'\x1bOo' / KEYPAD_DIVIDE+APPLICATION || failed=true
+    checkCode $'\x1bOp' 0 KEYPAD_0+APPLICATION || failed=true
+    checkCode $'\x1bOq' 1 KEYPAD_1+APPLICATION || failed=true
+    checkCode $'\x1bOr' 2 KEYPAD_2+APPLICATION || failed=true
+    checkCode $'\x1bOs' 3 KEYPAD_3+APPLICATION || failed=true
+    checkCode $'\x1bOt' 4 KEYPAD_4+APPLICATION || failed=true
+    checkCode $'\x1bOu' 5 KEYPAD_5+APPLICATION || failed=true
+    checkCode $'\x1bOv' 6 KEYPAD_6+APPLICATION || failed=true
+    checkCode $'\x1bOw' 7 KEYPAD_7+APPLICATION || failed=true
+    checkCode $'\x1bOx' 8 KEYPAD_8+APPLICATION || failed=true
+    checkCode $'\x1bOy' 9 KEYPAD_9+APPLICATION || failed=true
+    checkCode $'\x1b[7~' HOME KEYPAD_HOME || failed=true
+    checkCode $'\x1b[7$' HOME KEYPAD_HOME+SHIFT || failed=true
+    checkCode $'\x1b[7^' HOME KEYPAD_HOME+CONTROL || failed=true
+    checkCode $'\x1b[7@' HOME KEYPAD_HOME+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b[8~' END KEYPAD_END || failed=true
+    checkCode $'\x1b[8$' END KEYPAD_END+SHIFT || failed=true
+    checkCode $'\x1b[8^' END KEYPAD_END+CONTROL || failed=true
+    checkCode $'\x1b[8@' END KEYPAD_END+CONTROL+SHIFT || failed=true
+    checkCode $'\x1b' ESCAPE ESCAPE || failed=true
+
+    ! $failed
+}

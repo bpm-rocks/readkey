@@ -112,17 +112,40 @@ unittest::case::keypad() {
     checkCode $'\x1b[8^' END KEYPAD_END+CONTROL
 }
 
-# The comment above readkey::code says unknown sequences become an
-# UNKNOWN-ESCAPE-SEQUENCE token, but the "..*" case pattern only matches
-# strings starting with two dots, so unknown sequences have always been
-# returned unchanged. Callers may rely on that, so it is kept.
+# Escape sequences that readkey::code does not know become
+# "UNKNOWN-ESCAPE-SEQUENCE:" followed by the raw sequence, including the
+# leading escape, for both simple and complex codes. Before 1.1.0 the
+# sequence was returned unchanged.
 unittest::case::unknown-escape-sequence() {
-    checkCode $'\x1b[99~' $'\x1b[99~' $'\x1b[99~'
-    checkCode $'\x1bx' $'\x1bx' $'\x1bx'
+    checkCode $'\x1b[99~' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[99~' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[99~'
+    checkCode $'\x1b[1;3A' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[1;3A' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[1;3A'
+    checkCode $'\x1bOz' $'UNKNOWN-ESCAPE-SEQUENCE:\x1bOz' $'UNKNOWN-ESCAPE-SEQUENCE:\x1bOz'
+}
+
+# Alt plus a letter sends escape and the letter.
+unittest::case::unknown-alt-letter() {
+    checkCode $'\x1bx' $'UNKNOWN-ESCAPE-SEQUENCE:\x1bx' $'UNKNOWN-ESCAPE-SEQUENCE:\x1bx'
+}
+
+# A sequence cut short by the end of the input.
+unittest::case::unknown-truncated-sequence() {
+    checkCode $'\x1b[' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b['
+    checkCode $'\x1bO' $'UNKNOWN-ESCAPE-SEQUENCE:\x1bO' $'UNKNOWN-ESCAPE-SEQUENCE:\x1bO'
+}
+
+unittest::case::unknown-token-format() {
+    local result
+
+    readkey::code result < <(printf '\033[99~')
+    [[ "${result%%:*}" == UNKNOWN-ESCAPE-SEQUENCE ]] && [[ "${result#*:}" == $'\x1b[99~' ]]
 }
 
 unittest::case::double-escape-alone() {
-    checkCode $'\x1b\x1b' $'\x1b\x1b' $'\x1b\x1b'
+    checkCode $'\x1b\x1b' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b\x1b' $'UNKNOWN-ESCAPE-SEQUENCE:\x1b\x1b'
+}
+
+unittest::case::escape-without-delay() {
+    checkCode $'\x1b' ESCAPE ESCAPE
 }
 
 unittest::case::empty-second-argument-is-simple() {

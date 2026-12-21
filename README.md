@@ -81,6 +81,10 @@ Reads a single character sequence from the keyboard. When a known sequence is en
 
 Returns success if a character was read. At the end of the input, the variable is set to an empty string and failure is returned.
 
+Escape sequences that are not recognized are returned as `UNKNOWN-ESCAPE-SEQUENCE:` followed by the raw sequence exactly as it was read, including the leading escape character, in both simple and complex modes. For instance, `$'\x1b[99~'` is returned as `$'UNKNOWN-ESCAPE-SEQUENCE:\x1b[99~'` and Alt+x (`$'\x1bx'`) as `$'UNKNOWN-ESCAPE-SEQUENCE:\x1bx'`. Single characters and known sequences are never given this prefix.
+
+**Changed in 1.1.0:** earlier versions returned unknown escape sequences unchanged (for example, `$'\x1b[99~'` itself) because of a bug in the pattern that was meant to match them. If your script looks for raw escape sequences from `readkey::code`, check for the `UNKNOWN-ESCAPE-SEQUENCE:` prefix instead, or use `readkey::sequence()` to get the raw sequence.
+
 A simpler version will remove the modifier keys from the right, any `KEYPAD_` notation from the left and even map some codes to typical characters.
 
 | Complex Code           | Simple Code |

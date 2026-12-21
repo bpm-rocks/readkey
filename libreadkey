@@ -153,7 +153,10 @@ readkey::sequence() {
 # Reads a key code from the terminal. If it is an escape sequence,
 # the whole sequence is read and the character is replaced with
 # a token that's easier to use (think "ESC" instead of $'\x1b').
-# Unknown escape sequences are replaced with an UNKNOWN token.
+# Unknown escape sequences are replaced with an UNKNOWN token,
+# "UNKNOWN-ESCAPE-SEQUENCE:" followed by the raw sequence exactly as
+# it was read, including the leading escape character. For example,
+# $'\x1b[99~' becomes $'UNKNOWN-ESCAPE-SEQUENCE:\x1b[99~'.
 # When there are key modifiers, such as "shift", they are added
 # to the token, alphabetically, after a plus. For instance, there's
 # ARROW_UP+CONTROL+SHIFT.
@@ -413,7 +416,9 @@ readkey::code() {
         $'\x1b[8^') __readkey__code__result=${2:+KEYPAD_}END${2:++CONTROL} ;;
         $'\x1b[8@') __readkey__code__result=${2:+KEYPAD_}END${2:++CONTROL+SHIFT} ;;
 
-        ..*) __readkey__code__result="UNKNOWN-ESCAPE-SEQUENCE:$__readkey__code__result" ;;
+        # Any other escape sequence: an escape followed by one or more
+        # characters. A lone escape is handled below.
+        $'\x1b'?*) __readkey__code__result="UNKNOWN-ESCAPE-SEQUENCE:$__readkey__code__result" ;;
 
         $'\x1b') __readkey__code__result=ESCAPE ;;
         $'\x08') __readkey__code__result=BACKSPACE ;; # Or H+CONTROL
